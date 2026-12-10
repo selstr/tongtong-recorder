@@ -101,7 +101,7 @@ $("start").onclick = async () => {
     const buf = new Uint8Array(analyser.fftSize);
     (function draw() { analyser.getByteTimeDomainData(buf); let m = 0; for (const v of buf) m = Math.max(m, Math.abs(v - 128)); $("bar").style.width = (state === "rec" ? Math.min(100, m * 1.6) : 0) + "%"; raf = requestAnimationFrame(draw); })();
   } catch (e) { recStream = stream; }   // 키우기가 안 되는 기기에서는 원래 소리로 녹음
-  try { rec = mime ? new MediaRecorder(recStream, {mimeType: mime}) : new MediaRecorder(recStream); }
+  try { rec = mime ? new MediaRecorder(recStream, {mimeType: mime, audioBitsPerSecond: 48000}) : new MediaRecorder(recStream, {audioBitsPerSecond: 48000}); }
   catch (e) { $("msg").textContent = "이 브라우저는 녹음을 지원하지 않습니다."; return; }
   chunks = [];
   rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
