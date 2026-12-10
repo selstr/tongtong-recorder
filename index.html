@@ -100,8 +100,16 @@ function save() {
   const blob = new Blob(chunks, {type: mime || "audio/mp4"});
   const url = URL.createObjectURL(blob);
   ui("idle");
-  $("msg").innerHTML = "녹음이 끝났습니다 (" + Math.round(blob.size / 1048576 * 10) / 10 + "MB).<br><a id='dl' href='" + url + "' download='" + fn + "' style='font-size:20px'>💾 파일 저장: " + fn + "</a><br>저장되지 않으면 위 링크를 눌러 주세요.";
-  $("dl").click();
+  $("msg").innerHTML = "녹음이 끝났습니다 (" + Math.round(blob.size / 1048576 * 10) / 10 + "MB).<br>" +
+    "<button id='share' style='height:64px;width:100%;margin:12px 0 8px;font-size:22px;background:#1565c0'>📤 공유하기 (카톡 등)</button>" +
+    "<a id='dl' href='" + url + "' download='" + fn + "' style='font-size:16px'>💾 파일로 저장: " + fn + "</a>";
+  $("share").onclick = async () => {
+    const file = new File([blob], fn, {type: blob.type || "audio/mp4"});
+    try {
+      if (navigator.canShare && navigator.canShare({files: [file]})) await navigator.share({files: [file], title: fn});
+      else alert("이 기기에서는 바로 공유가 안 됩니다. 아래 '파일로 저장'을 누른 뒤 파일 앱에서 공유하세요.");
+    } catch (e) { /* 사용자가 공유를 취소한 경우 */ }
+  };
 }
 
 window.addEventListener("beforeunload", e => { if (state !== "idle") { e.preventDefault(); e.returnValue = ""; } });
