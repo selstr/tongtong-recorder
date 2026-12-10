@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>통통편집기</title>
+<style>
+  body{margin:0;padding:16px;font-family:"Malgun Gothic",sans-serif;background:#fafafa;color:#222}
+  h1{font-size:20px;margin:0 0 10px}
+  .bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0}
+  button{font-size:14px;padding:8px 12px;border:1px solid #bbb;border-radius:6px;background:#fff;cursor:pointer}
+  button:hover{background:#eef}
+  button.main{background:#2f7d32;color:#fff;border-color:#2f7d32}
+  button.warn{background:#c62828;color:#fff;border-color:#c62828}
+  button:disabled{opacity:.4;cursor:default}
+  #wrap{position:relative;border:1px solid #999;background:#fff}
+  canvas{display:block;width:100%;height:220px;cursor:crosshair;touch-action:none}
+  @media (max-width:700px){body{padding:10px} button{padding:12px 12px;font-size:15px} canvas{height:180px} label{font-size:15px} input[type=number]{width:70px;font-size:16px;padding:6px} #help{font-size:12px}}
+  #info{font-variant-numeric:tabular-nums;font-size:15px;margin:6px 0}
+  #msg{margin-top:8px;color:#174ea6;min-height:22px}
+  label{font-size:14px} input[type=number]{width:60px}
+  .sep{width:1px;height:26px;background:#ccc;margin:0 4px}
+  #drop{border:2px dashed #999;padding:40px;text-align:center;color:#666;border-radius:10px;background:#fff}
+  #help{font-size:13px;color:#555;line-height:1.6;margin-top:12px}
+</style>
+</head>
+<body>
+<h1><a href="./" style="text-decoration:none;font-size:14px">← 녹음기</a> 통통편집기 <span style="font-size:13px;color:#666">— 녹음 파일을 들으면서 자르고 줄이기</span></h1>
+
+<div id="drop">녹음 파일(.wav / .m4a / .webm / .mp3 등)을 끌어다 놓거나 아래 버튼으로 선택하세요 
+  <button class="main" id="openBtn">파일 열기</button>
+  <input type="file" id="file" accept="audio/*,.wav,.webm,.mp3,.m4a" style="display:none"></div>
+
+<div id="editor" style="display:none">
+  <div class="bar">
+    <button class="main" id="play">▶ 재생 / 일시정지 (스페이스)</button>
+    <button id="playSel">선택 구간만 재생</button>
+    <label>속도 <select id="rate"><option>0.75</option><option selected>1</option><option>1.25</option><option>1.5</option><option>2</option></select></label>
+    <button id="back5">◀ 5초</button><button id="fwd5">5초 ▶</button>
+    <div class="sep"></div>
+    <button id="zin">확대</button><button id="zout">축소</button><button id="zall">전체</button>
+  </div>
+  <div id="wrap"><canvas id="cv"></canvas></div>
+  <input type="range" id="scroll" min="0" max="1000" value="0" style="width:100%">
+  <div id="info"></div>
+
+  <div class="bar">
+    <b>자르기:</b>
+    <button id="cutHead">앞부분 자르기 (여기 앞을 삭제)</button>
+    <button id="cutTail">뒷부분 자르기 (여기 뒤를 삭제)</button>
+    <button id="cutSel" class="warn">선택 구간 삭제</button>
+    <button id="undo">↶ 되돌리기</button>
+  </div>
+  <div class="bar">
+    <b>소리 키우기:</b>
+    <button id="autoGain" class="main">자동으로 키우기</button>
+    <label>또는 직접 <input type="number" id="gain" value="3" step="0.5" min="0.1" max="30"> 배로</label>
+    <button id="manGain">적용</button>
+    <span style="font-size:13px;color:#666">(잡음도 같이 커집니다. 부족하면 한 번 더 적용하세요)</span>
+  </div>
+  <div class="bar">
+    <b>무음 제거:</b>
+    <label>기준 <input type="number" id="thr" value="-45"> dB 이하가</label>
+    <label><input type="number" id="minsil" value="1.5" step="0.5"> 초 이상이면</label>
+    <label><input type="number" id="keep" value="0.4" step="0.1"> 초만 남기기</label>
+    <button id="silence">무음 구간 줄이기</button>
+  </div>
+  <div class="bar">
+    <b>나누기:</b>
+    <button id="mark">여기에 구분선 넣기</button>
+    <button id="unmark">구분선 모두 지우기</button>
+    <div class="sep"></div>
+    <b>저장:</b>
+    <button class="main" id="saveAll">전체 저장</button>
+    <button id="saveSel">선택 구간만 저장</button>
+    <button id="saveParts">구분선 기준으로 나눠 저장</button>
+  </div>
+  <div id="msg"></div>
+  <div id="help">
+    <b>사용법</b> 파형을 <b>클릭(터치)</b>하면 재생 위치가 옮겨지고, <b>끌면</b> 구간이 선택됩니다. 확대/축소는 버튼(컴퓨터는 마우스 휠)으로 합니다.
+    스페이스: 재생/정지, ←/→: 5초 이동, Delete: 선택 구간 삭제, Ctrl+Z: 되돌리기.
+    편집은 이 화면에서만 바뀌고, <b>저장</b>을 눌러야 새 파일(원본 이름_편집.wav)로 내려받습니다. 원본은 그대로 남습니다.
+  </div>
+</div>
+
+<script>
+// ---------- 순수 함수 ----------
+function removeRange(pcm, a, b) {
+  const out = new Float32Array(pcm.length - (b - a));
+  out.set(pcm.subarray(0, a), 0);
+  out.set(pcm.subarray(b), a);
+  return out;
+}
+// 무음 구간(연속 minSec 이상)을 찾아 [시작,끝) 목록으로 반환
+function silentRuns(pcm, sr, thrDb, minSec) {
+  const win = Math.max(1, Math.floor(sr * 0.05)), n = Math.floor(pcm.length / win), runs = [];
+  const thr = Math.pow(10, thrDb / 20);
+  let start = -1;
+  for (let w = 0; w <= n; w++) {
+    let quiet = false;
+    if (w < n) {
+      let s = 0; const o = w * win;
+      for (let i = 0; i < win; i++) s += pcm[o + i] * pcm[o + i];
+      quiet = Math.sqrt(s / win) < thr;
+    }
+    if (quiet && start < 0) start = w;
+    if (!quiet && start >= 0) {
+      if ((w - start) * win >= minSec * sr) runs.push([start * win, w * win]);
+      start = -1;
+    }
+  }
+  return runs;
+}
+function encodeWav(pcm, sr) {
+  const n = pcm.length, buf = new ArrayBuffer(44 + n * 2), h = new DataView(buf);
+  const w = (p, s) => { for (let i = 0; i < s.length; i++) h.setUint8(p + i, s.charCodeAt(i)); };
+  w(0, "RIFF"); h.setUint32(4, 36 + n * 2, true); w(8, "WAVE"); w(12, "fmt ");
+  h.setUint32(16, 16, true); h.setUint16(20, 1, true); h.setUint16(22, 1, true);
+  h.setUint32(24, sr, true); h.setUint32(28, sr * 2, true); h.setUint16(32, 2, true); h.setUint16(34, 16, true);
+  w(36, "data"); h.setUint32(40, n * 2, true);
+  const o = new Int16Array(buf, 44, n);
+  for (let i = 0; i < n; i++) { const v = Math.max(-1, Math.min(1, pcm[i])); o[i] = v < 0 ? v * 0x8000 : v * 0x7fff; }
+  return new Blob([buf], {type: "audio/wav"});
+}
+// 소리 키우기: 배수 적용 + 0.9 넘는 부분은 부드럽게 눌러 찌그러짐(깨짐) 방지
+function applyGain(pcm, g) {
+  const out = new Float32Array(pcm.length);
+  for (let i = 0; i < pcm.length; i++) {
+    let v = pcm[i] * g; const a = Math.abs(v);
+    if (a > 0.9) v = Math.sign(v) * (0.9 + 0.1 * Math.tanh((a - 0.9) / 0.1));
+    out[i] = v;
+  }
+  return out;
+}
+// 큰 소리 몇 개(튀는 소리)는 무시하고, 전체적으로 목표 크기가 되도록 배수 계산
+function autoGain(pcm, target) {
+  const bins = new Uint32Array(1001); let n = 0;
+  for (let i = 0; i < pcm.length; i++) { const k = Math.min(1000, Math.floor(Math.abs(pcm[i]) * 1000)); bins[k]++; n++; }
+  let acc = 0, p = 0;
+  for (let k = 0; k <= 1000; k++) { acc += bins[k]; if (acc >= n * 0.999) { p = (k + 1) / 1000; break; } }
+  if (p < 0.002) return 1;
+  return Math.min(30, target / p);
+}
+//__END_PURE__
+
+// ---------- 상태 ----------
+const SR = 16000, B = 512;
+const $ = id => document.getElementById(id);
+let ctx, pcm, abuf, name = "녹음", view0 = 0, view1 = 1, head = 0, sel = null, markers = [], undoStack = [];
+let mins, maxs, playing = false, src = null, playT0 = 0, playFrom = 0, playTo = 0, raf = 0;
+const cv = $("cv"), g = cv.getContext("2d");
+
+const fmt = s => { s = Math.max(0, s); const m = Math.floor(s / 60), x = s - m * 60; return pad(Math.floor(m / 60)) + ":" + pad(m % 60) + ":" + pad(Math.floor(x)) + "." + Math.floor((x % 1) * 10); };
+const pad = n => String(n).padStart(2, "0");
+const say = t => $("msg").textContent = t;
+
+// ---------- 파일 열기 ----------
+$("openBtn").onclick = () => $("file").click();
+$("file").onchange = e => e.target.files[0] && load(e.target.files[0]);
+const drop = $("drop");
+["dragover", "dragenter"].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); drop.style.background = "#eef"; }));
+document.addEventListener("drop", e => { e.preventDefault(); drop.style.background = "#fff"; const f = e.dataTransfer.files[0]; if (f) load(f); });
+
+async function load(file) {
+  say("불러오는 중... (긴 파일은 잠시 걸립니다)");
+  stop();
+  try {
+    const await_ab = await file.arrayBuffer();
+    if (!ctx) { try { ctx = new AudioContext({sampleRate: SR}); } catch (e) { ctx = new (window.AudioContext || window.webkitAudioContext)(); } }
+    let ab = await new Promise((res, rej) => { const p = ctx.decodeAudioData(await_ab, res, rej); if (p && p.then) p.then(res, rej); });
+    if (ab.sampleRate !== SR) {            // 16kHz로 맞춤 (일부 폰 브라우저 대응)
+      const off = new OfflineAudioContext(1, Math.ceil(ab.duration * SR), SR), bs = off.createBufferSource();
+      bs.buffer = ab; bs.connect(off.destination); bs.start(); ab = await off.startRendering();
+    }
+    const ch = ab.numberOfChannels, len = ab.length;
+    pcm = new Float32Array(len);
+    for (let c = 0; c < ch; c++) { const d = ab.getChannelData(c); for (let i = 0; i < len; i++) pcm[i] += d[i] / ch; }
+    name = file.name.replace(/\.[^.]+$/, "");
+    undoStack = []; markers = []; sel = null; head = 0; view0 = 0; view1 = len;
+    $("drop").style.display = "none"; $("editor").style.display = "block";
+    refresh(); say("불러왔습니다: " + file.name + " (" + fmt(len / SR) + ")");
+  } catch (e) { say("[오류] 이 파일을 열 수 없습니다: " + e.message); }
+}
+
+function refresh() {
+  if (!pcm.length) pcm = new Float32Array(1);
+  abuf = ctx.createBuffer(1, pcm.length, SR);
+  abuf.copyToChannel(pcm, 0);
+  const n = Math.ceil(pcm.length / B);
+  mins = new Float32Array(n); maxs = new Float32Array(n);
+  for (let b = 0; b < n; b++) {
+    let lo = 1, hi = -1; const e = Math.min(pcm.length, (b + 1) * B);
+    for (let i = b * B; i < e; i++) { const v = pcm[i]; if (v < lo) lo = v; if (v > hi) hi = v; }
+    mins[b] = lo; maxs[b] = hi;
+  }
+  view0 = Math.max(0, Math.min(view0, pcm.length - 1));
+  view1 = Math.max(view0 + 100, Math.min(view1, pcm.length));
+  head = Math.min(head, pcm.length);
+  draw();
+}
+
+// ---------- 그리기 ----------
+function draw() {
+  if (!pcm) return;
+  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+  if (cv.width !== W * dpr) { cv.width = W * dpr; cv.height = H * dpr; }
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, W, H);
+  const spp = (view1 - view0) / W, mid = H / 2;
+  const xOf = s => (s - view0) / spp;
+  if (sel) { g.fillStyle = "rgba(47,125,50,.25)"; g.fillRect(xOf(sel.a), 0, xOf(sel.b) - xOf(sel.a), H); }
+  g.strokeStyle = "#1565c0"; g.beginPath();
+  for (let x = 0; x < W; x++) {
+    const s0 = Math.floor(view0 + x * spp), s1 = Math.max(s0 + 1, Math.floor(s0 + spp));
+    let lo = 1, hi = -1;
+    if (spp >= B) {
+      const b0 = Math.floor(s0 / B), b1 = Math.min(mins.length - 1, Math.floor(s1 / B));
+      for (let b = b0; b <= b1; b++) { if (mins[b] < lo) lo = mins[b]; if (maxs[b] > hi) hi = maxs[b]; }
+    } else {
+      for (let i = s0; i < s1 && i < pcm.length; i++) { const v = pcm[i]; if (v < lo) lo = v; if (v > hi) hi = v; }
+    }
+    if (lo > hi) continue;
+    g.moveTo(x + .5, mid - hi * mid * .95); g.lineTo(x + .5, mid - lo * mid * .95 + 1);
+  }
+  g.stroke();
+  g.strokeStyle = "#ef8f00"; g.lineWidth = 2;
+  for (const m of markers) { const x = xOf(m); if (x >= 0 && x <= W) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, H); g.stroke(); } }
+  g.strokeStyle = "#c62828"; g.lineWidth = 1.5;
+  const hx = xOf(head); if (hx >= 0 && hx <= W) { g.beginPath(); g.moveTo(hx, 0); g.lineTo(hx, H); g.stroke(); }
+  g.lineWidth = 1;
+  $("info").textContent = "위치 " + fmt(head / SR) + " / 전체 " + fmt(pcm.length / SR) +
+    (sel ? "   |   선택 " + fmt(sel.a / SR) + " ~ " + fmt(sel.b / SR) + " (" + fmt((sel.b - sel.a) / SR) + ")" : "") +
+    (markers.length ? "   |   구분선 " + markers.length + "개" : "");
+  $("scroll").value = pcm.length > 1 ? Math.round(view0 / Math.max(1, pcm.length - (view1 - view0)) * 1000) : 0;
+}
+window.addEventListener("resize", draw);
+
+// ---------- 마우스 ----------
+let dragging = false, dragStart = 0, moved = false;
+const sampleAt = e => { const r = cv.getBoundingClientRect(); return Math.max(0, Math.min(pcm.length, Math.round(view0 + (e.clientX - r.left) / r.width * (view1 - view0)))); };
+cv.onpointerdown = e => { dragging = true; moved = false; dragStart = sampleAt(e); dragX = e.clientX; try { cv.setPointerCapture(e.pointerId); } catch (x) {} };
+let dragX = 0;
+cv.onpointermove = e => {
+  if (!dragging) return;
+  if (!moved && Math.abs(e.clientX - dragX) < 6) return;
+  moved = true; const s = sampleAt(e);
+  sel = {a: Math.min(dragStart, s), b: Math.max(dragStart, s)}; draw();
+};
+cv.onpointerup = e => {
+  if (!dragging) return; dragging = false;
+  if (moved) head = sel.a; else { head = dragStart; sel = null; if (playing) { play(head, pcm.length); } }
+  draw();
+};
+cv.onpointercancel = () => { dragging = false; };
+cv.onwheel = e => {
+  e.preventDefault();
+  const c = sampleAt(e), f = e.deltaY < 0 ? 0.8 : 1.25, span = Math.min(pcm.length, Math.max(200, (view1 - view0) * f));
+  const r = (c - view0) / (view1 - view0);
+  view0 = Math.max(0, Math.min(pcm.length - span, c - r * span)); view1 = view0 + span; draw();
+};
+$("scroll").oninput = e => { const span = view1 - view0; view0 = (pcm.length - span) * e.target.value / 1000; view1 = view0 + span; draw(); };
+function zoom(f) { const c = (view0 + view1) / 2, span = Math.min(pcm.length, Math.max(200, (view1 - view0) * f)); view0 = Math.max(0, Math.min(pcm.length - span, c - span / 2)); view1 = view0 + span; draw(); }
+$("zin").onclick = () => zoom(0.5); $("zout").onclick = () => zoom(2);
+$("zall").onclick = () => { view0 = 0; view1 = pcm.length; draw(); };
+
+// ---------- 재생 ----------
+function stop() { if (src) { src.onended = null; try { src.stop(); } catch (e) {} src.disconnect(); src = null; } playing = false; cancelAnimationFrame(raf); }
+function play(from, to) {
+  if (ctx.state === "suspended") ctx.resume();
+  stop();
+  if (from >= pcm.length - 100) from = 0;
+  src = ctx.createBufferSource(); src.buffer = abuf;
+  const rate = parseFloat($("rate").value); src.playbackRate.value = rate; src.connect(ctx.destination);
+  src.start(0, from / SR, Math.max(0.01, (to - from) / SR));
+  playT0 = ctx.currentTime; playFrom = from; playTo = to; playing = true;
+  src.onended = () => { stop(); head = Math.min(playTo, pcm.length); draw(); };
+  const loop = () => {
+    if (!playing) return;
+    head = playFrom + (ctx.currentTime - playT0) * rate * SR;
+    if (head > view1 || head < view0) { const span = view1 - view0; view0 = Math.max(0, Math.min(pcm.length - span, head - span * 0.1)); view1 = view0 + span; }
+    draw(); raf = requestAnimationFrame(loop);
+  };
+  loop();
+}
+function togglePlay() { if (playing) { const h = head; stop(); head = h; draw(); } else play(head, pcm.length); }
+$("play").onclick = togglePlay;
+$("playSel").onclick = () => { if (sel) play(sel.a, sel.b); else say("먼저 파형을 끌어서 구간을 선택하세요."); };
+$("rate").onchange = () => { if (playing) play(head, playTo); };
+const seek = d => { const was = playing; head = Math.max(0, Math.min(pcm.length, head + d * SR)); if (was) play(head, pcm.length); draw(); };
+$("back5").onclick = () => seek(-5); $("fwd5").onclick = () => seek(5);
+
+// ---------- 편집 ----------
+function pushUndo() { undoStack.push({pcm, markers: markers.slice()}); if (undoStack.length > (/iPhone|iPad|Android/i.test(navigator.userAgent) ? 3 : 5)) undoStack.shift(); }
+function applyDelete(a, b, label) {
+  if (b - a <= 0) return;
+  stop(); pushUndo();
+  pcm = removeRange(pcm, a, b);
+  const d = b - a;
+  markers = markers.map(m => m >= b ? m - d : m > a ? a : m);
+  sel = null; head = Math.min(a, pcm.length); view0 = 0; view1 = pcm.length;
+  refresh(); say(label + " (" + fmt(d / SR) + " 삭제됨). 마음에 안 들면 [되돌리기].");
+}
+$("cutHead").onclick = () => { const p = sel ? sel.a : head; if (p <= 0) return say("자를 앞부분이 없습니다."); applyDelete(0, p, "앞부분을 잘랐습니다"); };
+$("cutTail").onclick = () => { const p = sel ? sel.b : head; if (p >= pcm.length) return say("자를 뒷부분이 없습니다."); applyDelete(p, pcm.length, "뒷부분을 잘랐습니다"); };
+$("cutSel").onclick = () => { if (!sel) return say("먼저 파형을 끌어서 삭제할 구간을 선택하세요."); applyDelete(sel.a, sel.b, "선택 구간을 삭제했습니다"); };
+$("undo").onclick = () => {
+  const u = undoStack.pop(); if (!u) return say("되돌릴 내용이 없습니다.");
+  stop(); pcm = u.pcm; markers = u.markers; sel = null; view0 = 0; view1 = pcm.length; refresh(); say("되돌렸습니다.");
+};
+$("silence").onclick = () => {
+  const thr = parseFloat($("thr").value), minS = parseFloat($("minsil").value), keepS = parseFloat($("keep").value);
+  const runs = silentRuns(pcm, SR, thr, minS), keep = Math.floor(keepS * SR);
+  const cuts = runs.map(([s, e]) => [s + Math.floor(keep / 2), e - Math.ceil(keep / 2)]).filter(([a, b]) => b > a);
+  if (!cuts.length) return say("줄일 무음 구간이 없습니다. (기준 dB를 -35처럼 높이거나, 초를 줄여보세요)");
+  stop(); pushUndo();
+  let total = 0; const parts = []; let pos = 0;
+  for (const [a, b] of cuts) { parts.push(pcm.subarray(pos, a)); pos = b; total += b - a; }
+  parts.push(pcm.subarray(pos));
+  const out = new Float32Array(pcm.length - total); let o = 0;
+  for (const p of parts) { out.set(p, o); o += p.length; }
+  markers = []; pcm = out; sel = null; head = 0; view0 = 0; view1 = pcm.length;
+  refresh(); say("무음 구간 " + cuts.length + "곳을 줄여 총 " + fmt(total / SR) + " 짧아졌습니다. (구분선은 지워졌습니다)");
+};
+
+function doGain(g, label) {
+  stop(); pushUndo();
+  pcm = applyGain(pcm, g);
+  refresh(); say(label + " (" + g.toFixed(1) + "배). 소리가 너무 크거나 찌그러지면 [되돌리기].");
+}
+$("autoGain").onclick = () => { const g = autoGain(pcm, 0.8); if (g < 1.05) return say("이미 충분히 큰 소리입니다."); doGain(g, "자동으로 키웠습니다"); };
+$("manGain").onclick = () => { const g = parseFloat($("gain").value); if (!(g > 0)) return; doGain(g, "소리를 키웠습니다"); };
+
+// ---------- 구분선 / 저장 ----------
+$("mark").onclick = () => { if (head > 0 && head < pcm.length) { markers.push(Math.round(head)); markers.sort((a, b) => a - b); draw(); say("구분선 " + markers.length + "개"); } };
+$("unmark").onclick = () => { markers = []; draw(); say("구분선을 지웠습니다."); };
+async function deliver(items) {
+  const mobile = /iPhone|iPad|Android/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform));
+  if (mobile && navigator.canShare) {
+    const files = items.map(i => new File([i.blob], i.fn, {type: "audio/wav"}));
+    if (navigator.canShare({files})) { try { await navigator.share({files}); return; } catch (e) { if (e.name === "AbortError") return; } }
+  }
+  items.forEach(i => download(i.blob, i.fn));
+}
+function download(blob, fn) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = fn; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
+$("saveAll").onclick = async () => { await deliver([{blob: encodeWav(pcm, SR), fn: name + "_편집.wav"}]); say("저장/공유했습니다: " + name + "_편집.wav"); };
+$("saveSel").onclick = () => {
+  if (!sel) return say("먼저 파형을 끌어서 저장할 구간을 선택하세요.");
+  const fn = name + "_구간_" + fmt(sel.a / SR).replace(/[:.]/g, "") + ".wav";
+  deliver([{blob: encodeWav(pcm.subarray(sel.a, sel.b), SR), fn}]); say("저장/공유했습니다: " + fn);
+};
+$("saveParts").onclick = () => {
+  if (!markers.length) return say("먼저 나눌 위치에서 [여기에 구분선 넣기]를 누르세요.");
+  const cut = [0, ...markers, pcm.length];
+  deliver(Array.from({length: cut.length - 1}, (_, i) => ({blob: encodeWav(pcm.subarray(cut[i], cut[i + 1]), SR), fn: name + "_" + pad(i + 1) + ".wav"})));
+  say("모두 " + (cut.length - 1) + "개로 나눠 저장했습니다. (크롬이 여러 파일 다운로드 허용을 물으면 [허용])");
+};
+
+// ---------- 키보드 ----------
+window.addEventListener("keydown", e => {
+  if (!pcm || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName) && e.target.type !== "range") return;
+  if (e.code === "Space") { e.preventDefault(); togglePlay(); }
+  else if (e.code === "ArrowLeft") { e.preventDefault(); seek(-5); }
+  else if (e.code === "ArrowRight") { e.preventDefault(); seek(5); }
+  else if (e.code === "Delete") { $("cutSel").click(); }
+  else if (e.ctrlKey && e.code === "KeyZ") { e.preventDefault(); $("undo").click(); }
+});
+</script>
+</body>
+</html>
