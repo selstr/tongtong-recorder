@@ -39,6 +39,11 @@
 <div id="msg">[시작]을 누르고 마이크를 <b>허용</b>해 주세요.<br>녹음 중에는 화면이 꺼지지 않게 유지됩니다.</div>
 <script>
 const $ = id => document.getElementById(id), pad = n => String(n).padStart(2, "0");
+
+// 녹음기 <-> 편집기 사이에 방금 녹음 파일을 넘겨주는 저장소(같은 사이트 안에서만 보임)
+function idb(){return new Promise((res,rej)=>{const r=indexedDB.open("tongtong",1);r.onupgradeneeded=()=>r.result.createObjectStore("rec");r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});}
+async function putLatest(o){const db=await idb();return new Promise((res,rej)=>{const t=db.transaction("rec","readwrite");t.objectStore("rec").put(o,"latest");t.oncomplete=res;t.onerror=()=>rej(t.error);});}
+async function getLatest(){const db=await idb();return new Promise((res,rej)=>{const q=db.transaction("rec").objectStore("rec").get("latest");q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error);});}
 let stream, rec, chunks = [], mime = "", ext = "m4a", elapsed = 0, last = 0, tick, state = "idle", wake = null, actx, analyser, level = 0, raf = 0, agc = 0;
 
 function pickMime() {
@@ -125,6 +130,7 @@ function save() {
   const fn = "법문_" + d.getFullYear() + pad(d.getMonth()+1) + pad(d.getDate()) + "_" + pad(d.getHours()) + pad(d.getMinutes()) + "." + ext;
   const blob = new Blob(chunks, {type: mime || "audio/mp4"});
   const url = URL.createObjectURL(blob);
+  blob.arrayBuffer().then(buf => putLatest({buf, type: blob.type, name: fn, t: Date.now()})).catch(() => {});
   ui("idle");
   $("msg").innerHTML = "녹음이 끝났습니다 (" + Math.round(blob.size / 1048576 * 10) / 10 + "MB).<br>" +
     "<button id='share' style='height:64px;width:100%;margin:12px 0 8px;font-size:22px;background:#1565c0'>📤 공유하기 (카톡 등)</button>" +
@@ -140,6 +146,6 @@ function save() {
 
 window.addEventListener("beforeunload", e => { if (state !== "idle") { e.preventDefault(); e.returnValue = ""; } });
 </script>
-<p style="margin-top:28px"><a href="editor.html" style="font-size:18px">✂ 녹음 파일 편집하기 (통통편집기)</a></p>
+<p style="margin-top:28px"><a href="editor.html?from=rec" style="font-size:20px;font-weight:bold">✂ 방금 녹음 편집하기</a></p>
 </body>
 </html>

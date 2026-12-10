@@ -28,10 +28,14 @@
 <h1><a href="./" style="text-decoration:none;font-size:14px">← 녹음기</a> 통통편집기 <span style="font-size:13px;color:#666">— 녹음 파일을 들으면서 자르고 줄이기</span></h1>
 
 <div id="drop">녹음 파일(.wav / .m4a / .webm / .mp3 등)을 끌어다 놓거나 아래 버튼으로 선택하세요 
-  <button class="main" id="openBtn">파일 열기</button>
+  <button class="main" id="openBtn">파일 열기</button> <button id="openLatest">🎙 방금 녹음 가져오기</button>
   <input type="file" id="file" accept="audio/*,.wav,.webm,.mp3,.m4a" style="display:none"></div>
 
 <div id="editor" style="display:none">
+  <div class="bar">
+    <button id="loadLatest">🎙 방금 녹음 가져오기</button>
+    <button id="loadOther">📂 다른 파일 가져오기</button>
+  </div>
   <div class="bar">
     <button class="main" id="play">▶ 재생 / 일시정지 (스페이스)</button>
     <button id="playSel">선택 구간만 재생</button>
@@ -143,6 +147,12 @@ function autoGain(pcm, target) {
 }
 //__END_PURE__
 
+
+// 녹음기 <-> 편집기 사이에 방금 녹음 파일을 넘겨주는 저장소(같은 사이트 안에서만 보임)
+function idb(){return new Promise((res,rej)=>{const r=indexedDB.open("tongtong",1);r.onupgradeneeded=()=>r.result.createObjectStore("rec");r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});}
+async function putLatest(o){const db=await idb();return new Promise((res,rej)=>{const t=db.transaction("rec","readwrite");t.objectStore("rec").put(o,"latest");t.oncomplete=res;t.onerror=()=>rej(t.error);});}
+async function getLatest(){const db=await idb();return new Promise((res,rej)=>{const q=db.transaction("rec").objectStore("rec").get("latest");q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error);});}
+
 // ---------- 상태 ----------
 const SR = 16000, B = 512;
 const $ = id => document.getElementById(id);
@@ -156,6 +166,17 @@ const say = t => $("msg").textContent = t;
 
 // ---------- 파일 열기 ----------
 $("openBtn").onclick = () => $("file").click();
+async function loadLatest() {
+  try {
+    const o = await getLatest();
+    if (!o) return say("저장된 최근 녹음이 없습니다. 녹음기에서 녹음하거나 '다른 파일 가져오기'를 누르세요.");
+    await load(new File([o.buf], o.name, {type: o.type}));
+  } catch (x) { say("최근 녹음을 불러오지 못했습니다: " + x.message); }
+}
+$("openLatest").onclick = loadLatest;
+$("loadLatest").onclick = loadLatest;
+$("loadOther").onclick = () => $("file").click();
+if (location.search.includes("from=rec")) loadLatest();
 $("file").onchange = e => e.target.files[0] && load(e.target.files[0]);
 const drop = $("drop");
 ["dragover", "dragenter"].forEach(ev => document.addEventListener(ev, e => { e.preventDefault(); drop.style.background = "#eef"; }));
