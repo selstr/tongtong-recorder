@@ -26,6 +26,7 @@
 <div id="timer">00:00:00</div>
 <div id="status">대기 중</div>
 <div id="meter"><div id="bar"></div></div>
+<input id="title" placeholder="제목 (선택, 예: 유수스님 법문)" style="width:80%;max-width:360px;font-size:17px;padding:10px;margin-bottom:14px;border:1px solid #bbb;border-radius:8px">
 <div style="margin-bottom:16px;font-size:17px">🔊 소리 키우기
   <select id="boost" style="font-size:17px;padding:6px">
     <option value="auto" selected>자동 (속삭임에 좋음)</option>
@@ -127,7 +128,9 @@ function save() {
   try { if (wake) wake.release(); } catch (e) {}
   $("bar").style.width = "0";
   const d = new Date();
-  const fn = "법문_" + d.getFullYear() + pad(d.getMonth()+1) + pad(d.getDate()) + "_" + pad(d.getHours()) + pad(d.getMinutes()) + "." + ext;
+  const wd = "일월화수목금토"[d.getDay()];
+  const title = ($("title").value || "").trim().replace(/[\\/:*?"<>|]/g, "").slice(0, 40);
+  const fn = d.getFullYear() + pad(d.getMonth()+1) + pad(d.getDate()) + wd + "_" + pad(d.getHours()) + pad(d.getMinutes()) + "_" + (title || "녹음") + "." + ext;
   const blob = new Blob(chunks, {type: mime || "audio/mp4"});
   const url = URL.createObjectURL(blob);
   blob.arrayBuffer().then(buf => putLatest({buf, type: blob.type, name: fn, t: Date.now()})).catch(() => {});
