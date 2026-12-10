@@ -26,6 +26,11 @@
 <div id="timer">00:00:00</div>
 <div id="status">대기 중</div>
 <div id="meter"><div id="bar"></div></div>
+<div style="margin-bottom:16px;font-size:17px">🔊 소리 키우기
+  <select id="boost" style="font-size:17px;padding:6px">
+    <option value="auto" selected>자동 (속삭임에 좋음)</option>
+    <option value="1">끄기</option><option value="3">3배</option><option value="6">6배</option><option value="10">10배</option>
+  </select></div>
 <div class="col">
   <button id="start">시작</button>
   <button id="pause" disabled>잠깐 멈춤</button>
@@ -34,7 +39,7 @@
 <div id="msg">[시작]을 누르고 마이크를 <b>허용</b>해 주세요.<br>녹음 중에는 화면이 꺼지지 않게 유지됩니다.</div>
 <script>
 const $ = id => document.getElementById(id), pad = n => String(n).padStart(2, "0");
-let stream, rec, chunks = [], mime = "", ext = "m4a", elapsed = 0, last = 0, tick, state = "idle", wake = null, actx, analyser, level = 0, raf = 0;
+let stream, rec, chunks = [], mime = "", ext = "m4a", elapsed = 0, last = 0, tick, state = "idle", wake = null, actx, analyser, level = 0, raf = 0, agc = 0;
 
 function pickMime() {
   for (const m of ["audio/mp4", "audio/aac", "audio/webm;codecs=opus", "audio/webm"])
@@ -61,20 +66,41 @@ $("start").onclick = async () => {
   } catch (e) { $("msg").textContent = "마이크를 사용할 수 없습니다. 설정에서 이 사이트의 마이크 사용을 '허용'해 주세요."; return; }
   mime = pickMime();
   ext = mime.includes("webm") ? "webm" : "m4a";
-  try { rec = mime ? new MediaRecorder(stream, {mimeType: mime}) : new MediaRecorder(stream); }
+  // ---- 소리 키우기: 마이크 -> (키우기) -> 눌러주기 -> 녹음 ----
+  let recStream = stream, meterNode = null;
+  const mode = $("boost").value;
+  try {
+    actx = new (window.AudioContext || window.webkitAudioContext)();
+    const srcN = actx.createMediaStreamSource(stream);
+    const pre = actx.createAnalyser(); pre.fftSize = 1024; srcN.connect(pre);
+    const gain = actx.createGain(); gain.gain.value = mode === "auto" ? 4 : parseFloat(mode);
+    const comp = actx.createDynamicsCompressor();
+    comp.threshold.value = -14; comp.knee.value = 10; comp.ratio.value = 10; comp.attack.value = 0.003; comp.release.value = 0.25;
+    const dest = actx.createMediaStreamDestination();
+    srcN.connect(gain); gain.connect(comp); comp.connect(dest);
+    recStream = dest.stream;
+    analyser = actx.createAnalyser(); analyser.fftSize = 512; comp.connect(analyser); meterNode = analyser;
+    // 자동 모드: 속삭임 크기에 맞춰 키우는 정도를 조금씩 조절
+    let p = 0.02, g = gain.gain.value; const pb = new Float32Array(pre.fftSize);
+    agc = setInterval(() => {
+      if (state !== "rec" || mode !== "auto") return;
+      pre.getFloatTimeDomainData(pb); let m = 0; for (const v of pb) m = Math.max(m, Math.abs(v));
+      p = Math.max(m, p * 0.97);
+      if (p > 0.004) {                       // 완전한 무음(잡음만)일 땐 그대로 유지
+        const t = Math.max(1, Math.min(20, 0.5 / p));
+        g = t < g ? t : g + (t - g) * 0.1;   // 커질 땐 빠르게 줄이고, 작아질 땐 천천히 올림
+        gain.gain.setTargetAtTime(g, actx.currentTime, 0.1);
+      }
+    }, 200);
+    const buf = new Uint8Array(analyser.fftSize);
+    (function draw() { analyser.getByteTimeDomainData(buf); let m = 0; for (const v of buf) m = Math.max(m, Math.abs(v - 128)); $("bar").style.width = (state === "rec" ? Math.min(100, m * 1.6) : 0) + "%"; raf = requestAnimationFrame(draw); })();
+  } catch (e) { recStream = stream; }   // 키우기가 안 되는 기기에서는 원래 소리로 녹음
+  try { rec = mime ? new MediaRecorder(recStream, {mimeType: mime}) : new MediaRecorder(recStream); }
   catch (e) { $("msg").textContent = "이 브라우저는 녹음을 지원하지 않습니다."; return; }
   chunks = [];
   rec.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
   rec.onstop = save;
   rec.start(10000);
-  // 소리 크기 표시
-  try {
-    actx = new (window.AudioContext || window.webkitAudioContext)();
-    analyser = actx.createAnalyser(); analyser.fftSize = 512;
-    actx.createMediaStreamSource(stream).connect(analyser);
-    const buf = new Uint8Array(analyser.fftSize);
-    (function draw() { analyser.getByteTimeDomainData(buf); let m = 0; for (const v of buf) m = Math.max(m, Math.abs(v - 128)); $("bar").style.width = (state === "rec" ? Math.min(100, m * 1.6) : 0) + "%"; raf = requestAnimationFrame(draw); })();
-  } catch (e) {}
   elapsed = 0; last = Date.now();
   tick = setInterval(() => { const n = Date.now(); if (state === "rec") elapsed += (n - last) / 1000; last = n; show(); }, 300);
   keepAwake();
@@ -90,7 +116,7 @@ $("pause").onclick = () => {
 $("stop").onclick = () => { if (rec && rec.state !== "inactive") rec.stop(); };
 
 function save() {
-  clearInterval(tick); cancelAnimationFrame(raf);
+  clearInterval(tick); clearInterval(agc); cancelAnimationFrame(raf);
   try { actx.close(); } catch (e) {}
   stream.getTracks().forEach(t => t.stop());
   try { if (wake) wake.release(); } catch (e) {}
